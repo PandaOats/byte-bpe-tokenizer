@@ -7,6 +7,7 @@ from byte_bpe_tokenizer.bpe import (
     calc_pair_frequency,
     encode_chunk_frequencies,
     merge_pair,
+    merge_pair_with_counts,
     split_count_file,
     split_count_text,
     train_bpe,
@@ -147,6 +148,25 @@ def test_merge_pair(token_ids, pair, expected):
     assert merge_pair(token_ids, pair, 256) == expected
 
 
+@pytest.mark.parametrize(
+    ("token_ids", "pair", "freq", "expected_ids", "expected_changes"),
+    [
+        ([1, 1, 1, 1], (1, 1), 5, [256, 256], {(1, 1): -15, (256, 256): 5}),
+        ([1, 1, 1], (1, 1), 2, [256, 1], {(1, 1): -4, (256, 1): 2}),
+        (
+            [3, 1, 2, 4], (1, 2), 3, [3, 256, 4],
+            {(3, 1): -3, (1, 2): -3, (2, 4): -3, (3, 256): 3, (256, 4): 3},
+        ),
+        ([1, 2], (2, 1), 4, [1, 2], {}),
+    ],
+)
+def test_merge_pair_with_counts(token_ids, pair, freq, expected_ids, expected_changes):
+    merged_ids, changes = merge_pair_with_counts(token_ids, pair, 256, freq)
+
+    assert merged_ids == expected_ids
+    assert dict(changes) == expected_changes
+
+
 def test_train_bpe_weights_repeated_chunks_across_text_and_file(tmp_path: Path):
     file_path = tmp_path / "training.txt"
     file_path.write_text("abc abc ab", encoding="utf-8")
@@ -167,3 +187,35 @@ def test_train_bpe_stops_when_no_pairs_remain():
     vocab, merges = train_bpe(chunk_freq, 300)
     assert vocab == {byte_id: bytes([byte_id]) for byte_id in range(256)}
     assert merges == {}
+
+
+def test_train_bpe_finishes_overlapping_merges_before_selecting_next_pair():
+    vocab, merges = train_bpe(Counter({"aaaa": 5}), 300)
+
+    assert merges == {(97, 97): 256, (256, 256): 257}
+    assert vocab[257] == b"aaaa"
+
+
+def test_train_bpe_breaks_ties_with_lexicographically_larger_pair():
+    vocab, merges = train_bpe(Counter({"abac": 1}), 257)
+
+    assert merges == {(98, 97): 256}
+    assert vocab[256] == b"ba"
+
+
+def test_train_bpe_ignores_non_positive_chunk_counts():
+    chunk_freq = Counter({"ab": 0, "ef": -2})
+
+    vocab, merges = train_bpe(chunk_freq, 260)
+
+    assert vocab == {byte_id: bytes([byte_id]) for byte_id in range(256)}
+    assert merges == {}
+    assert chunk_freq == {"ab": 0, "ef": -2}
+
+
+def test_train_bpe_stops_after_positive_chunks_have_no_pairs():
+    vocab, merges = train_bpe(Counter({"ab": 0, "cd": 1}), 260)
+
+    assert len(vocab) == 257
+    assert vocab[256] == b"cd"
+    assert merges == {(99, 100): 256}
