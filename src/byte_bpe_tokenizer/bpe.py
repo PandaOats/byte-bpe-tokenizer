@@ -103,6 +103,12 @@ def encode(text: str, merges: dict[tuple[int, int], int]) -> list[int]:
 
     return encoded_ids
 
+# Reassemble all token bytes before decoding so split UTF-8 characters survive
+def decode(token_ids: Sequence[int], vocab: dict[int, bytes]) -> str:
+    return b"".join(vocab[token_id] for token_id in token_ids).decode(
+        "utf-8", errors="replace"
+    )
+
 # Count the occurences of pair of neighboring token IDs
 def calc_pair_frequency(encoded_freq: dict[tuple[int, ...], int]) -> Counter[tuple[int, int]]:
     pair_freq = Counter()

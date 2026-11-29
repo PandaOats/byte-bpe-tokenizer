@@ -5,6 +5,7 @@ import pytest
 
 from byte_bpe_tokenizer.bpe import (
     calc_pair_frequency,
+    decode,
     encode,
     encode_chunk_frequencies,
     merge_pair,
@@ -157,6 +158,24 @@ def test_encode_preserves_unseen_unicode_as_utf8_bytes():
 
     assert encoded_ids == list(text.encode("utf-8"))
     assert b"".join(vocab[token_id] for token_id in encoded_ids).decode("utf-8") == text
+
+
+def test_train_encode_decode_round_trip_with_whitespace_and_unseen_unicode():
+    training_text = "hello world hello tokenizer"
+    text = "hello  world\t\n café 🙄"
+    vocab, merges = train_bpe(split_count_text(training_text), 270)
+
+    assert decode(encode(text, merges), vocab) == text
+
+
+def test_decode_replaces_malformed_utf8():
+    vocab = {
+        256: b"valid ",
+        257: b"\xff",
+        258: b" text",
+    }
+
+    assert decode([256, 257, 258], vocab) == "valid � text"
 
 
 def test_encode_preserves_whitespace_as_unmerged_base_bytes():
