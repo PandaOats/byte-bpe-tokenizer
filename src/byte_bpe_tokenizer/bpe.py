@@ -49,7 +49,7 @@ def split_count_text(text: str, chunk_freq: Counter[str] | None = None) -> Count
     return freq
 
 
-def split_count_file(file_path: str, initial_line: int = 0, chunk_freq: Counter[str] | None = None) -> Counter[str]:
+def split_count_file(file_path: str, chunk_freq: Counter[str] | None = None) -> Counter[str]:
     file_counts: Counter[str] = Counter()
 
     with open(file_path, "r", encoding="utf-8") as file:

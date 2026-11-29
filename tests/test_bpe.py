@@ -90,6 +90,11 @@ def test_split_count_file_handles_empty_file(tmp_path: Path):
     assert split_count_file(str(file_path)) == {}
 
 
+def test_split_count_file_rejects_initial_line(corpus_path: str):
+    with pytest.raises(TypeError):
+        split_count_file(corpus_path, initial_line=1)
+
+
 def test_split_count_file_raises_for_missing_file(tmp_path: Path):
     with pytest.raises(FileNotFoundError):
         split_count_file(str(tmp_path / "missing.txt"))
