@@ -1,43 +1,50 @@
 import string
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 
-# Count word chunks and punctuation runs while skipping whitespace 
-def split_count_text(text: str, chunk_freq: Counter[str] | None = None) -> Counter[str]:
-    freq = Counter() if chunk_freq is None else chunk_freq
-
-    current_chunk_start = 0
+# Helper function that combines the iterator from the split_counter and the encoder
+def _iter_segments(text: str) -> Iterator[tuple[str, bool]]:
+    current_segment_start = 0
     walker = 0
 
     while walker < len(text):
         if text[walker] in string.whitespace:
-            if current_chunk_start != walker:
-                freq[text[current_chunk_start:walker]] += 1
-            
+            if current_segment_start != walker:
+                yield text[current_segment_start:walker], False
+
+            whitespace_start = walker
             walker += 1
             while walker < len(text) and text[walker] in string.whitespace:
                 walker += 1
-            
-            current_chunk_start = walker
+            yield text[whitespace_start:walker], True
+
+            current_segment_start = walker
 
         elif text[walker] in string.punctuation:
-            if current_chunk_start != walker:
-                freq[text[current_chunk_start:walker]] += 1
+            if current_segment_start != walker:
+                yield text[current_segment_start:walker], False
 
-            current_chunk_start = walker
+            punctuation_start = walker
             walker += 1
             while walker < len(text) and text[walker] in string.punctuation:
                 walker += 1
-            freq[text[current_chunk_start:walker]] += 1
+            yield text[punctuation_start:walker], False
 
-            current_chunk_start = walker
+            current_segment_start = walker
 
-        else: 
+        else:
             walker += 1
 
-    if current_chunk_start != len(text):
-        freq[text[current_chunk_start:walker]] += 1
-            
+    if current_segment_start != len(text):
+        yield text[current_segment_start:walker], False
+
+# Count word chunks and punctuation runs while skipping whitespace
+def split_count_text(text: str, chunk_freq: Counter[str] | None = None) -> Counter[str]:
+    freq = Counter() if chunk_freq is None else chunk_freq
+
+    for segment, is_whitespace in _iter_segments(text):
+        if not is_whitespace:
+            freq[segment] += 1
 
     return freq
 
@@ -88,39 +95,11 @@ def _encode_chunk(chunk: str, merges: dict[tuple[int, int], int]) -> list[int]:
 # Encode text in order while keeping whitespace as base byte IDs
 def encode(text: str, merges: dict[tuple[int, int], int]) -> list[int]:
     encoded_ids = []
-    current_chunk_start = 0
-    walker = 0
-
-    while walker < len(text):
-        if text[walker] in string.whitespace:
-            if current_chunk_start != walker:
-                encoded_ids.extend(_encode_chunk(text[current_chunk_start:walker], merges))
-
-            whitespace_start = walker
-            walker += 1
-            while walker < len(text) and text[walker] in string.whitespace:
-                walker += 1
-            encoded_ids.extend(text[whitespace_start:walker].encode("utf-8"))
-
-            current_chunk_start = walker
-
-        elif text[walker] in string.punctuation:
-            if current_chunk_start != walker:
-                encoded_ids.extend(_encode_chunk(text[current_chunk_start:walker], merges))
-
-            current_chunk_start = walker
-            walker += 1
-            while walker < len(text) and text[walker] in string.punctuation:
-                walker += 1
-            encoded_ids.extend(_encode_chunk(text[current_chunk_start:walker], merges))
-
-            current_chunk_start = walker
-
+    for segment, is_whitespace in _iter_segments(text):
+        if is_whitespace:
+            encoded_ids.extend(segment.encode("utf-8"))
         else:
-            walker += 1
-
-    if current_chunk_start != len(text):
-        encoded_ids.extend(_encode_chunk(text[current_chunk_start:walker], merges))
+            encoded_ids.extend(_encode_chunk(segment, merges))
 
     return encoded_ids
 

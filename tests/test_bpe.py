@@ -189,6 +189,39 @@ def test_encode_keeps_punctuation_runs_separate_from_text_chunks():
     assert b"".join(vocab[token_id] for token_id in encoded_ids).decode("utf-8") == text
 
 
+def test_train_then_encode_repeated_chunks():
+    text = "abc abc"
+    chunk_freq = split_count_text("abc abc abc ab")
+    vocab, merges = train_bpe(chunk_freq, 258)
+
+    encoded_ids = encode(text, merges)
+
+    assert encoded_ids == [257, 32, 257]
+    assert b"".join(vocab[token_id] for token_id in encoded_ids).decode("utf-8") == text
+
+
+def test_train_then_encode_punctuation_runs():
+    text = "hi!!hi"
+    chunk_freq = split_count_text(text)
+    vocab, merges = train_bpe(chunk_freq, 258)
+
+    encoded_ids = encode(text, merges)
+
+    assert encoded_ids == [256, 257, 256]
+    assert b"".join(vocab[token_id] for token_id in encoded_ids).decode("utf-8") == text
+
+
+def test_train_then_encode_preserves_exact_whitespace():
+    text = "ab  \t\nab"
+    chunk_freq = split_count_text("ab ab")
+    vocab, merges = train_bpe(chunk_freq, 257)
+
+    encoded_ids = encode(text, merges)
+
+    assert encoded_ids == [256, 32, 32, 9, 10, 256]
+    assert b"".join(vocab[token_id] for token_id in encoded_ids).decode("utf-8") == text
+
+
 @pytest.mark.parametrize(
     ("encoded_freq", "expected"),
     [
