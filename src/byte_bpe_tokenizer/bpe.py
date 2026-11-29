@@ -63,6 +63,67 @@ def encode_chunk_frequencies(chunk_frequencies: dict[str, int]) -> dict[tuple[in
 
     return encoded_freq
 
+# Apply learned merges to one non-whitespace chunk
+def _encode_chunk(chunk: str, merges: dict[tuple[int, int], int]) -> list[int]:
+    token_ids = list(chunk.encode("utf-8"))
+
+    while len(token_ids) > 1:
+        best_pair = None
+        best_new_id = None
+
+        for i in range(len(token_ids) - 1):
+            pair = (token_ids[i], token_ids[i + 1])
+            new_id = merges.get(pair)
+            if new_id is not None and (best_new_id is None or new_id < best_new_id):
+                best_pair = pair
+                best_new_id = new_id
+
+        if best_pair is None or best_new_id is None:
+            break
+
+        token_ids = merge_pair(token_ids, best_pair, best_new_id)
+
+    return token_ids
+
+# Encode text in order while keeping whitespace as base byte IDs
+def encode(text: str, merges: dict[tuple[int, int], int]) -> list[int]:
+    encoded_ids = []
+    current_chunk_start = 0
+    walker = 0
+
+    while walker < len(text):
+        if text[walker] in string.whitespace:
+            if current_chunk_start != walker:
+                encoded_ids.extend(_encode_chunk(text[current_chunk_start:walker], merges))
+
+            whitespace_start = walker
+            walker += 1
+            while walker < len(text) and text[walker] in string.whitespace:
+                walker += 1
+            encoded_ids.extend(text[whitespace_start:walker].encode("utf-8"))
+
+            current_chunk_start = walker
+
+        elif text[walker] in string.punctuation:
+            if current_chunk_start != walker:
+                encoded_ids.extend(_encode_chunk(text[current_chunk_start:walker], merges))
+
+            current_chunk_start = walker
+            walker += 1
+            while walker < len(text) and text[walker] in string.punctuation:
+                walker += 1
+            encoded_ids.extend(_encode_chunk(text[current_chunk_start:walker], merges))
+
+            current_chunk_start = walker
+
+        else:
+            walker += 1
+
+    if current_chunk_start != len(text):
+        encoded_ids.extend(_encode_chunk(text[current_chunk_start:walker], merges))
+
+    return encoded_ids
+
 # Count the occurences of pair of neighboring token IDs
 def calc_pair_frequency(encoded_freq: dict[tuple[int, ...], int]) -> Counter[tuple[int, int]]:
     pair_freq = Counter()

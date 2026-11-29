@@ -5,6 +5,7 @@ import pytest
 
 from byte_bpe_tokenizer.bpe import (
     calc_pair_frequency,
+    encode,
     encode_chunk_frequencies,
     merge_pair,
     merge_pair_with_counts,
@@ -118,6 +119,74 @@ def test_split_count_file_can_retry_after_late_decoding_error(tmp_path: Path):
 )
 def test_encode_chunk_frequencies(chunk_frequencies, expected):
     assert encode_chunk_frequencies(chunk_frequencies) == expected
+
+
+def test_encode_uses_earliest_merge_priority_without_changing_merges():
+    merges = {(98, 99): 256, (97, 98): 257}
+    original_merges = merges.copy()
+    vocab = {byte_id: bytes([byte_id]) for byte_id in range(256)}
+    vocab.update({256: b"bc", 257: b"ab"})
+
+    encoded_ids = encode("abc", merges)
+
+    assert encoded_ids == [97, 256]
+    assert merges == original_merges
+    assert b"".join(vocab[token_id] for token_id in encoded_ids).decode("utf-8") == "abc"
+
+
+def test_encode_merges_overlapping_matches_left_to_right_then_repeats():
+    merges = {(97, 97): 256, (256, 97): 257}
+    vocab = {byte_id: bytes([byte_id]) for byte_id in range(256)}
+    vocab.update({256: b"aa", 257: b"aaa"})
+
+    encoded_ids = encode("aaa", merges)
+
+    assert encoded_ids == [257]
+    assert b"".join(vocab[token_id] for token_id in encoded_ids).decode("utf-8") == "aaa"
+
+
+def test_encode_handles_empty_input():
+    assert encode("", {(97, 98): 256}) == []
+
+
+def test_encode_preserves_unseen_unicode_as_utf8_bytes():
+    text = "café🙄"
+    vocab, merges = train_bpe(Counter({"ab": 2}), 257)
+
+    encoded_ids = encode(text, merges)
+
+    assert encoded_ids == list(text.encode("utf-8"))
+    assert b"".join(vocab[token_id] for token_id in encoded_ids).decode("utf-8") == text
+
+
+def test_encode_preserves_whitespace_as_unmerged_base_bytes():
+    text = "a  \t\nb"
+    merges = {(97, 32): 256, (32, 32): 257, (10, 98): 258}
+    vocab = {byte_id: bytes([byte_id]) for byte_id in range(256)}
+    vocab.update({256: b"a ", 257: b"  ", 258: b"\nb"})
+
+    encoded_ids = encode(text, merges)
+
+    assert encoded_ids == list(text.encode("utf-8"))
+    assert b"".join(vocab[token_id] for token_id in encoded_ids).decode("utf-8") == text
+
+
+def test_encode_keeps_punctuation_runs_separate_from_text_chunks():
+    text = "ab!!cd"
+    merges = {
+        (97, 98): 256,
+        (33, 33): 257,
+        (99, 100): 258,
+        (256, 257): 259,
+        (257, 258): 260,
+    }
+    vocab = {byte_id: bytes([byte_id]) for byte_id in range(256)}
+    vocab.update({256: b"ab", 257: b"!!", 258: b"cd", 259: b"ab!!", 260: b"!!cd"})
+
+    encoded_ids = encode(text, merges)
+
+    assert encoded_ids == [256, 257, 258]
+    assert b"".join(vocab[token_id] for token_id in encoded_ids).decode("utf-8") == text
 
 
 @pytest.mark.parametrize(
